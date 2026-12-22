@@ -47,7 +47,7 @@ let registros = [];
 try { registros = JSON.parse(localStorage.getItem('registros')) || []; } catch (e) {}
 
 // PEGA AQUÍ TU URL DE APPS SCRIPT (termina en /exec)
-const URL_SCRIPT = 'PEGA_AQUI_TU_URL';
+const URL_SCRIPT = 'https://script.google.com/macros/s/AKfycbwXOSbcZZB5hk00f0nAZI_EMpjtT3HTBU4eqN2Y8MQ8W-4tKIiTFc4hWjiUGZmUFgxE/exec';
 
 // La clave llega en el enlace (#clave) y queda guardada en el celular
 if (location.hash.length > 1) localStorage.setItem('clave', decodeURIComponent(location.hash.slice(1)));
