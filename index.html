@@ -26,11 +26,11 @@ ul{list-style:none;padding:0}
   <input id="clave" placeholder="Clave">
 </details>
 
-<div class="fila">
-  <input id="modulo" placeholder="Módulo">
-  <input id="variedad" placeholder="Variedad">
-</div>
-<button id="cam">Iniciar cámara</button>
+<input id="filtro" placeholder="Escribe el módulo o variedad" autocomplete="off">
+<div id="opciones"></div>
+<p id="info"></p>
+<button id="cargar">Actualizar personal y módulos</button>
+<button id="cam" hidden>Activar cámara</button>
 <div id="lector"></div>
 <p id="msg" role="status"></p>
 
@@ -40,6 +40,9 @@ ul{list-style:none;padding:0}
 </div>
 <p id="estado"></p>
 <button id="sync">Enviar pendientes</button>
+<h2>Recuento de hoy</h2>
+<ul id="recuento"></ul>
+<h2>Escaneados en este módulo</h2>
 <ul id="lista"></ul>
 
 <script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
@@ -48,11 +51,62 @@ const $ = id => document.getElementById(id);
 let registros = [];
 try { registros = JSON.parse(localStorage.getItem('registros')) || []; } catch (e) {}
 
-['url','clave','modulo','variedad'].forEach(k => {
+['url','clave'].forEach(k => {
   $(k).value = localStorage.getItem(k) || '';
   $(k).onchange = () => { localStorage.setItem(k, $(k).value.trim()); pintar(); };
 });
 if (!$('url').value) $('cfg').open = true;
+
+let cat = {personal: {}, modulos: []};
+try { cat = JSON.parse(localStorage.getItem('catalogo')) || cat; } catch (e) {}
+
+let sel = localStorage.getItem('grupo') || '';
+const clave = m => m[0] + '|' + m[1];
+const actual = () => cat.modulos.find(m => clave(m) === sel) || ['', '', '', ''];
+const cuenta = (m, v) => registros.filter(r => r.fecha === hoy() && r.modulo === m && r.variedad === v).length;
+
+function llenar() {
+  const [m, v, estado, plantas] = actual();
+  $('filtro').value = m ? m + ', ' + v : '';
+  $('info').textContent = m ? `Estado fenológico: ${estado}. Plantas: ${plantas}.` : '';
+  $('opciones').replaceChildren();
+}
+function filtrar() {
+  const q = $('filtro').value.trim().toLowerCase();
+  $('opciones').replaceChildren(...cat.modulos
+    .filter(m => (m[0] + ', ' + m[1]).toLowerCase().includes(q))
+    .slice(0, 8)
+    .map(m => {
+      const b = document.createElement('button');
+      b.textContent = `${m[0]}, ${m[1]} (${cuenta(m[0], m[1])} hoy)`;
+      b.onclick = () => {
+        sel = clave(m);
+        localStorage.setItem('grupo', sel);
+        llenar(); pintar(); iniciar();
+      };
+      return b;
+    }));
+}
+$('filtro').oninput = () => {
+  sel = '';
+  $('info').textContent = '';
+  filtrar(); pintar();
+};
+$('filtro').onfocus = () => { $('filtro').select(); };
+$('filtro').onclick = filtrar;
+$('cargar').onclick = async () => {
+  try {
+    const res = await fetch($('url').value.trim(), {method: 'POST', body: JSON.stringify({clave: $('clave').value.trim(), accion: 'catalogo'})});
+    const data = await res.json();
+    if (!data.ok) throw new Error(data.error);
+    cat = {personal: data.personal, modulos: data.modulos};
+    localStorage.setItem('catalogo', JSON.stringify(cat));
+    llenar(); pintar();
+    aviso(`Cargado: ${Object.keys(cat.personal).length} personas, ${cat.modulos.length} módulos`, true);
+  } catch (e) {
+    aviso('No se pudo actualizar: ' + e.message, false);
+  }
+};
 
 const hoy = () => new Date().toLocaleDateString('en-CA');
 function guardar() { localStorage.setItem('registros', JSON.stringify(registros)); }
@@ -65,25 +119,39 @@ function aviso(texto, ok) {
 
 function registrar(codigo) {
   codigo = codigo.trim();
-  const modulo = $('modulo').value.trim().toUpperCase();
-  const variedad = $('variedad').value.trim().toUpperCase();
-  if (!modulo || !variedad) return aviso('Escribe módulo y variedad', false);
+  const [modulo, variedad] = actual();
+  if (!modulo) return aviso('Elige módulo y variedad', false);
   if (!/^\d{3,10}$/.test(codigo)) return aviso('Código no válido: ' + codigo, false);
   const id = [hoy(), codigo, modulo, variedad].join('|');
   if (registros.some(r => r.id === id)) return aviso(codigo + ' ya estaba registrado', false);
   registros.push({id, fecha: hoy(), hora: new Date().toLocaleTimeString('es-PE'), codigo, modulo, variedad, enviado: false});
   guardar(); pintar();
-  aviso('✔ ' + codigo + ' registrado', true);
+  const p = cat.personal[codigo];
+  aviso(p ? '✔ ' + codigo + ' ' + p[0] : codigo + ' registrado, pero no está en PERSONAL', !!p);
   enviar();
 }
 
 function pintar() {
-  const m = $('modulo').value.trim().toUpperCase(), v = $('variedad').value.trim().toUpperCase();
+  const [m, v] = actual();
   const grupo = registros.filter(r => r.fecha === hoy() && r.modulo === m && r.variedad === v);
   const pend = registros.filter(r => !r.enviado).length;
   $('estado').textContent = `Hoy en este módulo y variedad: ${grupo.length}. Pendientes de envío: ${pend}.`;
-  $('lista').innerHTML = grupo.slice().reverse()
-    .map(r => `<li><b>${r.codigo}</b>, ${r.hora} ${r.enviado ? '✔ enviado' : '⏳ pendiente'}</li>`).join('');
+  const totales = {};
+  registros.filter(r => r.fecha === hoy()).forEach(r => {
+    const k = r.modulo + ', ' + r.variedad;
+    totales[k] = (totales[k] || 0) + 1;
+  });
+  const total = Object.values(totales).reduce((a, b) => a + b, 0);
+  $('recuento').replaceChildren(...Object.entries(totales).concat([['Total', total]]).map(([k, n]) => {
+    const li = document.createElement('li');
+    li.textContent = `${k}: ${n}`;
+    return li;
+  }));
+  $('lista').replaceChildren(...grupo.slice().reverse().map(r => {
+    const li = document.createElement('li');
+    li.textContent = `${r.codigo} ${(cat.personal[r.codigo] || [''])[0]}, ${r.hora} ${r.enviado ? '✔ enviado' : '⏳ pendiente'}`;
+    return li;
+  }));
 }
 
 let enviando = false;
@@ -104,31 +172,38 @@ async function enviar() {
   enviando = false;
 }
 
-let lector, ultimo = '', t = 0;
-$('cam').onclick = async () => {
-  if (lector) {
-    await lector.stop(); lector = null;
-    $('cam').textContent = 'Iniciar cámara';
-    return;
-  }
+let lector, iniciando = false, ultimo = '', t = 0;
+async function iniciar() {
+  if (lector || iniciando || !actual()[0]) return;
+  iniciando = true;
   try {
-    lector = new Html5Qrcode('lector');
-    await lector.start({facingMode: 'environment'}, {fps: 10, qrbox: {width: 260, height: 160}}, texto => {
-      if (texto === ultimo && Date.now() - t < 3000) return;
+    const nuevo = new Html5Qrcode('lector');
+    await nuevo.start({facingMode: 'environment'}, {fps: 10, qrbox: {width: 260, height: 160}}, texto => {
+      const repetido = texto === ultimo && Date.now() - t < 3000;
       ultimo = texto; t = Date.now();
-      registrar(texto);
+      if (!repetido && actual()[0]) registrar(texto);
     });
-    $('cam').textContent = 'Detener cámara';
+    lector = nuevo;
+    $('cam').hidden = true;
   } catch (e) {
-    lector = null;
-    aviso('No se abrió la cámara. Revisa el permiso del navegador.', false);
+    $('cam').hidden = false;
+    aviso('No se abrió la cámara. Da permiso y toca Activar cámara.', false);
   }
-};
+  iniciando = false;
+}
+$('cam').onclick = iniciar;
+document.addEventListener('visibilitychange', async () => {
+  if (!document.hidden) return iniciar();
+  if (lector) {
+    const viejo = lector; lector = null;
+    await viejo.stop(); viejo.clear();
+  }
+});
 
 $('add').onclick = () => { registrar($('manual').value); $('manual').value = ''; };
 $('sync').onclick = enviar;
 window.addEventListener('online', enviar);
-pintar(); enviar();
+llenar(); pintar(); enviar(); iniciar();
 </script>
 </body>
 </html>
