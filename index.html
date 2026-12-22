@@ -20,11 +20,6 @@ ul{list-style:none;padding:0}
 </head>
 <body>
 <h1>Escáner de fotochecks</h1>
-<details id="cfg">
-  <summary>Configuración</summary>
-  <input id="url" placeholder="URL de Apps Script (termina en /exec)">
-  <input id="clave" placeholder="Clave">
-</details>
 
 <input id="filtro" placeholder="Escribe el módulo o variedad" autocomplete="off">
 <div id="opciones"></div>
@@ -51,11 +46,12 @@ const $ = id => document.getElementById(id);
 let registros = [];
 try { registros = JSON.parse(localStorage.getItem('registros')) || []; } catch (e) {}
 
-['url','clave'].forEach(k => {
-  $(k).value = localStorage.getItem(k) || '';
-  $(k).onchange = () => { localStorage.setItem(k, $(k).value.trim()); pintar(); };
-});
-if (!$('url').value) $('cfg').open = true;
+// PEGA AQUÍ TU URL DE APPS SCRIPT (termina en /exec)
+const URL_SCRIPT = 'PEGA_AQUI_TU_URL';
+
+// La clave llega en el enlace (#clave) y queda guardada en el celular
+if (location.hash.length > 1) localStorage.setItem('clave', decodeURIComponent(location.hash.slice(1)));
+const CLAVE = localStorage.getItem('clave') || '';
 
 let cat = {personal: {}, modulos: []};
 try { cat = JSON.parse(localStorage.getItem('catalogo')) || cat; } catch (e) {}
@@ -96,7 +92,7 @@ $('filtro').onfocus = () => { $('filtro').select(); };
 $('filtro').onclick = filtrar;
 $('cargar').onclick = async () => {
   try {
-    const res = await fetch($('url').value.trim(), {method: 'POST', body: JSON.stringify({clave: $('clave').value.trim(), accion: 'catalogo'})});
+    const res = await fetch(URL_SCRIPT, {method: 'POST', body: JSON.stringify({clave: CLAVE, accion: 'catalogo'})});
     const data = await res.json();
     if (!data.ok) throw new Error(data.error);
     cat = {personal: data.personal, modulos: data.modulos};
@@ -156,12 +152,12 @@ function pintar() {
 
 let enviando = false;
 async function enviar() {
-  const url = $('url').value.trim();
+  const url = URL_SCRIPT;
   const lote = registros.filter(r => !r.enviado);
   if (enviando || !url || !lote.length || !navigator.onLine) return;
   enviando = true;
   try {
-    const res = await fetch(url, {method: 'POST', body: JSON.stringify({clave: $('clave').value.trim(), registros: lote})});
+    const res = await fetch(url, {method: 'POST', body: JSON.stringify({clave: CLAVE, registros: lote})});
     const data = await res.json();
     if (!data.ok) throw new Error(data.error);
     lote.forEach(r => r.enviado = true);
@@ -204,6 +200,7 @@ $('add').onclick = () => { registrar($('manual').value); $('manual').value = '';
 $('sync').onclick = enviar;
 window.addEventListener('online', enviar);
 llenar(); pintar(); enviar(); iniciar();
+if (navigator.onLine) $('cargar').click();
 </script>
 </body>
 </html>
