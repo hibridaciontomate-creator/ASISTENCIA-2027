@@ -4,50 +4,64 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Escáner de fotochecks</title>
+<script>
+// PEGA AQUÍ TU URL DE APPS SCRIPT (termina en /exec)
+const URL_SCRIPT = 'PEGA_AQUI_TU_URL';
+</script>
 <style>
-:root{--bg:#f3f6f1;--card:#fff;--tx:#16261b;--ac:#1f6b3a;--ln:#c9d5c8;--warn:#a85b00;color-scheme:light dark}
-@media(prefers-color-scheme:dark){:root{--bg:#101a13;--card:#19261d;--tx:#e8f1e8;--ac:#2f8a4f;--ln:#34483a;--warn:#f0a94a}}
+:root{--bg:#eef4ec;--card:#fff;--tx:#12261a;--ac:#17603a;--lima:#c7e85a;--ln:#cfddcc;--warn:#a85500;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#0e1a13;--card:#18281e;--tx:#eaf3e8;--ac:#27804f;--ln:#31493a;--warn:#ffb14d}}
 *{box-sizing:border-box}
 body{margin:0 auto;max-width:520px;padding:12px;background:var(--bg);color:var(--tx);font:16px system-ui,sans-serif}
-h1{font-size:1.3rem}
-input,select,button{width:100%;padding:12px;margin:4px 0;font:inherit;border:1px solid var(--ln);border-radius:8px;background:var(--card);color:var(--tx)}
-button{background:var(--ac);color:#fff;font-weight:600}
-.fila{display:flex;gap:8px}
-#msg{min-height:3em;font-size:1.3rem;font-weight:700;text-align:center}
-li{padding:8px 0;border-bottom:1px solid var(--ln)}
-ul{list-style:none;padding:0}
+header{background:var(--ac);color:#fff;border-radius:18px;padding:16px;display:flex;justify-content:space-between;align-items:center}
+h1{font-size:1.25rem;margin:0}
+#total{font-size:2.6rem;font-weight:800;color:var(--lima);text-align:center;line-height:1}
+#total::after{content:"hoy";display:block;font-size:.8rem;color:#fff}
+h2{font-size:1rem;margin:18px 0 6px}
+input,button{font:inherit;padding:12px;border-radius:12px;border:1px solid var(--ln);background:var(--card);color:var(--tx)}
+input{width:100%;margin-top:10px}
+button{font-weight:600}
+.accion{width:100%;margin-top:8px;background:var(--ac);color:#fff}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips button{padding:8px 14px;border-radius:99px}
+.chips button.on{background:var(--lima);border-color:var(--lima);color:#12261a}
+#lector{margin-top:10px;border-radius:16px;overflow:hidden}
+#msg{min-height:1.4em;text-align:center;font-weight:700}
+.fila{display:flex;gap:8px;align-items:end}
+.fila .accion{width:auto}
+ul{list-style:none;padding:0;margin:0}
+li{background:var(--card);padding:10px 12px;border-radius:10px;margin-bottom:5px}
+#flash{position:fixed;inset:auto 12px 20px;max-width:496px;margin:auto;padding:22px;border-radius:18px;background:var(--ac);color:#fff;font-size:1.5rem;font-weight:800;text-align:center;white-space:pre-line;box-shadow:0 8px 30px #0006}
+#flash.mal{background:#a85500}
+[hidden]{display:none!important}
 </style>
 </head>
 <body>
-<h1>Escáner de fotochecks</h1>
+<header><h1>Escáner de fotochecks</h1><div id="total">0</div></header>
 
-<input id="filtro" placeholder="Escribe el módulo o variedad" autocomplete="off">
-<div id="opciones"></div>
+<input id="filtro" type="search" placeholder="Buscar módulo o variedad">
+<h2>Módulo</h2><div class="chips" id="mods"></div>
+<h2>Variedad</h2><div class="chips" id="vars"></div>
 <p id="info"></p>
-<button id="cargar">Actualizar personal y módulos</button>
-<button id="cam" hidden>Activar cámara</button>
 <div id="lector"></div>
+<button class="accion" id="cam" hidden>Activar cámara</button>
 <p id="msg" role="status"></p>
-
 <div class="fila">
   <input id="manual" inputmode="numeric" placeholder="Código manual">
-  <button id="add">Agregar</button>
+  <button class="accion" id="add">Agregar</button>
 </div>
 <p id="estado"></p>
-<button id="sync">Enviar pendientes</button>
-<h2>Recuento de hoy</h2>
-<ul id="recuento"></ul>
-<h2>Escaneados en este módulo</h2>
-<ul id="lista"></ul>
+<button class="accion" id="sync">Enviar pendientes</button>
+<button class="accion" id="cargar">Actualizar personal y módulos</button>
+<h2>Recuento de hoy</h2><ul id="recuento"></ul>
+<h2>Escaneados en este módulo</h2><ul id="lista"></ul>
+<div id="flash" role="alert" hidden></div>
 
 <script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 let registros = [];
 try { registros = JSON.parse(localStorage.getItem('registros')) || []; } catch (e) {}
-
-// PEGA AQUÍ TU URL DE APPS SCRIPT (termina en /exec)
-const URL_SCRIPT = 'https://script.google.com/macros/s/AKfycbwXOSbcZZB5hk00f0nAZI_EMpjtT3HTBU4eqN2Y8MQ8W-4tKIiTFc4hWjiUGZmUFgxE/exec';
 
 // La clave llega en el enlace (#clave) y queda guardada en el celular
 if (location.hash.length > 1) localStorage.setItem('clave', decodeURIComponent(location.hash.slice(1)));
@@ -56,45 +70,48 @@ const CLAVE = localStorage.getItem('clave') || '';
 let cat = {personal: {}, modulos: []};
 try { cat = JSON.parse(localStorage.getItem('catalogo')) || cat; } catch (e) {}
 
-let sel = localStorage.getItem('grupo') || '';
-const clave = m => m[0] + '|' + m[1];
-const actual = () => cat.modulos.find(m => clave(m) === sel) || ['', '', '', ''];
-const cuenta = (m, v) => registros.filter(r => r.fecha === hoy() && r.modulo === m && r.variedad === v).length;
-
+let [selMod, selVar] = (localStorage.getItem('grupo') || '|').split('|');
+function actual() {
+  const c = cat.modulos.filter(m => m[0] === selMod && (!selVar || m[1] === selVar));
+  return c.length === 1 ? c[0] : ['', '', '', ''];
+}
+function chips(caja, valores, elegido, elegir) {
+  $(caja).replaceChildren(...[...new Set(valores)].map(v => {
+    const b = document.createElement('button');
+    b.textContent = v;
+    if (v === elegido) b.className = 'on';
+    b.onclick = () => {
+      elegir(v === elegido ? '' : v);
+      localStorage.setItem('grupo', selMod + '|' + selVar);
+      llenar(); pintar(); iniciar();
+    };
+    return b;
+  }));
+}
 function llenar() {
-  const [m, v, estado, plantas] = actual();
-  $('filtro').value = m ? m + ', ' + v : '';
-  $('info').textContent = m ? `Estado fenológico: ${estado}. Plantas: ${plantas}.` : '';
-  $('opciones').replaceChildren();
-}
-function filtrar() {
   const q = $('filtro').value.trim().toLowerCase();
-  $('opciones').replaceChildren(...cat.modulos
-    .filter(m => (m[0] + ', ' + m[1]).toLowerCase().includes(q))
-    .slice(0, 8)
-    .map(m => {
-      const b = document.createElement('button');
-      b.textContent = `${m[0]}, ${m[1]} (${cuenta(m[0], m[1])} hoy)`;
-      b.onclick = () => {
-        sel = clave(m);
-        localStorage.setItem('grupo', sel);
-        llenar(); pintar(); iniciar();
-      };
-      return b;
-    }));
+  const lista = cat.modulos.filter(m => (m[0] + ' ' + m[1]).toLowerCase().includes(q));
+  chips('mods', lista.filter(m => !selVar || m[1] === selVar).map(m => m[0]), selMod, v => selMod = v);
+  chips('vars', lista.filter(m => !selMod || m[0] === selMod).map(m => m[1]), selVar, v => selVar = v);
+  const [m, v, estado, plantas] = actual();
+  $('info').textContent = m ? `Escaneando ${m}, ${v}. Estado: ${estado}. Plantas: ${plantas}.` : 'Elige módulo y variedad para escanear.';
 }
-$('filtro').oninput = () => {
-  sel = '';
-  $('info').textContent = '';
-  filtrar(); pintar();
-};
-$('filtro').onfocus = () => { $('filtro').select(); };
-$('filtro').onclick = filtrar;
+$('filtro').oninput = llenar;
+
+async function pedir(datos) {
+  if (!/^https:\/\/script\.google\.com\/.+\/exec$/.test(URL_SCRIPT))
+    throw new Error('falta pegar el link /exec en index.html');
+  const res = await fetch(URL_SCRIPT, {method: 'POST', body: JSON.stringify({clave: CLAVE, ...datos})});
+  let data;
+  try { data = await res.json(); }
+  catch (e) { throw new Error('Google no devolvió datos. Revisa que el acceso sea "Cualquier persona"'); }
+  if (!data.ok) throw new Error(data.error);
+  return data;
+}
+
 $('cargar').onclick = async () => {
   try {
-    const res = await fetch(URL_SCRIPT, {method: 'POST', body: JSON.stringify({clave: CLAVE, accion: 'catalogo'})});
-    const data = await res.json();
-    if (!data.ok) throw new Error(data.error);
+    const data = await pedir({accion: 'catalogo'});
     cat = {personal: data.personal, modulos: data.modulos};
     localStorage.setItem('catalogo', JSON.stringify(cat));
     llenar(); pintar();
@@ -107,23 +124,43 @@ $('cargar').onclick = async () => {
 const hoy = () => new Date().toLocaleDateString('en-CA');
 function guardar() { localStorage.setItem('registros', JSON.stringify(registros)); }
 
+let audio, oculto;
+document.addEventListener('pointerdown', () => {
+  audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+  audio.resume();
+});
+function sonar(ok) {
+  if (navigator.vibrate) navigator.vibrate(ok ? 200 : [100,80,100]);
+  if (!audio) return;
+  const o = audio.createOscillator();
+  o.frequency.value = ok ? 1200 : 300;
+  o.connect(audio.destination);
+  o.start(); o.stop(audio.currentTime + (ok ? .15 : .4));
+}
 function aviso(texto, ok) {
   $('msg').textContent = texto;
   $('msg').style.color = ok ? 'var(--ac)' : 'var(--warn)';
-  if (navigator.vibrate) navigator.vibrate(ok ? 120 : [80,60,80]);
+}
+function destello(texto, ok) {
+  sonar(ok);
+  $('flash').textContent = texto;
+  $('flash').className = ok ? '' : 'mal';
+  $('flash').hidden = false;
+  clearTimeout(oculto);
+  oculto = setTimeout(() => $('flash').hidden = true, 1800);
 }
 
 function registrar(codigo) {
   codigo = codigo.trim();
   const [modulo, variedad] = actual();
-  if (!modulo) return aviso('Elige módulo y variedad', false);
-  if (!/^\d{3,10}$/.test(codigo)) return aviso('Código no válido: ' + codigo, false);
+  if (!modulo) return destello('Elige módulo y variedad', false);
+  if (!/^\d{3,10}$/.test(codigo)) return destello('Código no válido: ' + codigo, false);
   const id = [hoy(), codigo, modulo, variedad].join('|');
-  if (registros.some(r => r.id === id)) return aviso(codigo + ' ya estaba registrado', false);
+  if (registros.some(r => r.id === id)) return destello('Ya estaba guardado\n' + codigo, false);
   registros.push({id, fecha: hoy(), hora: new Date().toLocaleTimeString('es-PE'), codigo, modulo, variedad, enviado: false});
   guardar(); pintar();
   const p = cat.personal[codigo];
-  aviso(p ? '✔ ' + codigo + ' ' + p[0] : codigo + ' registrado, pero no está en PERSONAL', !!p);
+  destello(p ? '✔ GUARDADO\n' + codigo + ' ' + p[0] : 'GUARDADO\n' + codigo + ' no está en PERSONAL', !!p);
   enviar();
 }
 
@@ -138,7 +175,8 @@ function pintar() {
     totales[k] = (totales[k] || 0) + 1;
   });
   const total = Object.values(totales).reduce((a, b) => a + b, 0);
-  $('recuento').replaceChildren(...Object.entries(totales).concat([['Total', total]]).map(([k, n]) => {
+  $('total').textContent = total;
+  $('recuento').replaceChildren(...Object.entries(totales).map(([k, n]) => {
     const li = document.createElement('li');
     li.textContent = `${k}: ${n}`;
     return li;
@@ -152,14 +190,11 @@ function pintar() {
 
 let enviando = false;
 async function enviar() {
-  const url = URL_SCRIPT;
-  const lote = registros.filter(r => !r.enviado);
-  if (enviando || !url || !lote.length || !navigator.onLine) return;
+    const lote = registros.filter(r => !r.enviado);
+  if (enviando || !lote.length || !navigator.onLine) return;
   enviando = true;
   try {
-    const res = await fetch(url, {method: 'POST', body: JSON.stringify({clave: CLAVE, registros: lote})});
-    const data = await res.json();
-    if (!data.ok) throw new Error(data.error);
+    await pedir({registros: lote});
     lote.forEach(r => r.enviado = true);
     guardar(); pintar();
   } catch (e) {
