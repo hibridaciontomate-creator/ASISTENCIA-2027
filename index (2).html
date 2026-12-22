@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Escáner de fotochecks</title>
+<style>
+:root{--bg:#f3f6f1;--card:#fff;--tx:#16261b;--ac:#1f6b3a;--ln:#c9d5c8;--warn:#a85b00;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#101a13;--card:#19261d;--tx:#e8f1e8;--ac:#2f8a4f;--ln:#34483a;--warn:#f0a94a}}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:520px;padding:12px;background:var(--bg);color:var(--tx);font:16px system-ui,sans-serif}
+h1{font-size:1.3rem}
+input,select,button{width:100%;padding:12px;margin:4px 0;font:inherit;border:1px solid var(--ln);border-radius:8px;background:var(--card);color:var(--tx)}
+button{background:var(--ac);color:#fff;font-weight:600}
+.fila{display:flex;gap:8px}
+#msg{min-height:3em;font-size:1.3rem;font-weight:700;text-align:center}
+li{padding:8px 0;border-bottom:1px solid var(--ln)}
+ul{list-style:none;padding:0}
+</style>
+</head>
+<body>
+<h1>Escáner de fotochecks</h1>
+<details id="cfg">
+  <summary>Configuración</summary>
+  <input id="url" placeholder="URL de Apps Script (termina en /exec)">
+  <input id="clave" placeholder="Clave">
+</details>
+
+<div class="fila">
+  <input id="modulo" placeholder="Módulo">
+  <input id="variedad" placeholder="Variedad">
+</div>
+<button id="cam">Iniciar cámara</button>
+<div id="lector"></div>
+<p id="msg" role="status"></p>
+
+<div class="fila">
+  <input id="manual" inputmode="numeric" placeholder="Código manual">
+  <button id="add">Agregar</button>
+</div>
+<p id="estado"></p>
+<button id="sync">Enviar pendientes</button>
+<ul id="lista"></ul>
+
+<script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+let registros = [];
+try { registros = JSON.parse(localStorage.getItem('registros')) || []; } catch (e) {}
+
+['url','clave','modulo','variedad'].forEach(k => {
+  $(k).value = localStorage.getItem(k) || '';
+  $(k).onchange = () => { localStorage.setItem(k, $(k).value.trim()); pintar(); };
+});
+if (!$('url').value) $('cfg').open = true;
+
+const hoy = () => new Date().toLocaleDateString('en-CA');
+function guardar() { localStorage.setItem('registros', JSON.stringify(registros)); }
+
+function aviso(texto, ok) {
+  $('msg').textContent = texto;
+  $('msg').style.color = ok ? 'var(--ac)' : 'var(--warn)';
+  if (navigator.vibrate) navigator.vibrate(ok ? 120 : [80,60,80]);
+}
+
+function registrar(codigo) {
+  codigo = codigo.trim();
+  const modulo = $('modulo').value.trim().toUpperCase();
+  const variedad = $('variedad').value.trim().toUpperCase();
+  if (!modulo || !variedad) return aviso('Escribe módulo y variedad', false);
+  if (!/^\d{3,10}$/.test(codigo)) return aviso('Código no válido: ' + codigo, false);
+  const id = [hoy(), codigo, modulo, variedad].join('|');
+  if (registros.some(r => r.id === id)) return aviso(codigo + ' ya estaba registrado', false);
+  registros.push({id, fecha: hoy(), hora: new Date().toLocaleTimeString('es-PE'), codigo, modulo, variedad, enviado: false});
+  guardar(); pintar();
+  aviso('✔ ' + codigo + ' registrado', true);
+  enviar();
+}
+
+function pintar() {
+  const m = $('modulo').value.trim().toUpperCase(), v = $('variedad').value.trim().toUpperCase();
+  const grupo = registros.filter(r => r.fecha === hoy() && r.modulo === m && r.variedad === v);
+  const pend = registros.filter(r => !r.enviado).length;
+  $('estado').textContent = `Hoy en este módulo y variedad: ${grupo.length}. Pendientes de envío: ${pend}.`;
+  $('lista').innerHTML = grupo.slice().reverse()
+    .map(r => `<li><b>${r.codigo}</b>, ${r.hora} ${r.enviado ? '✔ enviado' : '⏳ pendiente'}</li>`).join('');
+}
+
+let enviando = false;
+async function enviar() {
+  const url = $('url').value.trim();
+  const lote = registros.filter(r => !r.enviado);
+  if (enviando || !url || !lote.length || !navigator.onLine) return;
+  enviando = true;
+  try {
+    const res = await fetch(url, {method: 'POST', body: JSON.stringify({clave: $('clave').value.trim(), registros: lote})});
+    const data = await res.json();
+    if (!data.ok) throw new Error(data.error);
+    lote.forEach(r => r.enviado = true);
+    guardar(); pintar();
+  } catch (e) {
+    aviso('Guardado en el celular. No se pudo enviar: ' + e.message, false);
+  }
+  enviando = false;
+}
+
+let lector, ultimo = '', t = 0;
+$('cam').onclick = async () => {
+  if (lector) {
+    await lector.stop(); lector = null;
+    $('cam').textContent = 'Iniciar cámara';
+    return;
+  }
+  try {
+    lector = new Html5Qrcode('lector');
+    await lector.start({facingMode: 'environment'}, {fps: 10, qrbox: {width: 260, height: 160}}, texto => {
+      if (texto === ultimo && Date.now() - t < 3000) return;
+      ultimo = texto; t = Date.now();
+      registrar(texto);
+    });
+    $('cam').textContent = 'Detener cámara';
+  } catch (e) {
+    lector = null;
+    aviso('No se abrió la cámara. Revisa el permiso del navegador.', false);
+  }
+};
+
+$('add').onclick = () => { registrar($('manual').value); $('manual').value = ''; };
+$('sync').onclick = enviar;
+window.addEventListener('online', enviar);
+pintar(); enviar();
+</script>
+</body>
+</html>
