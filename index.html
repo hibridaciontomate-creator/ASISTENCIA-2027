@@ -34,6 +34,10 @@ nav button{margin:0;background:none;color:var(--tx);font-size:.85rem}nav button.
 #flash{position:fixed;left:14px;right:14px;bottom:90px;max-width:452px;margin:auto;padding:22px;border-radius:20px;background:var(--ok);color:#fff;font-size:1.3rem;font-weight:800;text-align:center;white-space:pre-line}
 #flash.mal{background:var(--mal)}
 [hidden]{display:none!important}
+header{background:linear-gradient(135deg,#ffab4a,#f57c14);color:#fff;border-bottom:0;text-align:left;padding-top:18px;padding-bottom:18px}
+.logo{background:#fff;border-radius:14px;padding:6px;margin:0}
+.grafico{background:var(--card);border-radius:18px;padding:12px;margin-top:10px}.grafico svg{width:100%;display:block}.grafico text{font-size:11px;fill:var(--tx)}
+nav button{font-size:.75rem;padding:10px 2px}
 </style>
 </head>
 <body>
@@ -59,12 +63,14 @@ nav button{margin:0;background:none;color:var(--tx);font-size:.85rem}nav button.
       <input id="fVar" placeholder="🔍 Digita figura o variedad" autocomplete="off">
       <div id="oVar" class="opciones"></div>
     </div>
+    <input id="auxMod" list="auxs" placeholder="👷 Auxiliar del módulo" autocomplete="off">
+    <datalist id="auxs"></datalist>
     <p id="info"></p>
     <div id="lector"></div>
     <button id="cam" hidden>Activar cámara</button>
     <div class="fila"><input id="manual" inputmode="numeric" placeholder="Código manual"><button id="add">Agregar</button></div>
     <p id="estado"></p>
-    <button id="sync" class="sec">Enviar pendientes</button>
+    
   </section>
   <section id="reporte" hidden>
     <div class="fila"><button id="pDia">Día</button><button id="pMes" class="sec">Mes</button></div>
@@ -72,11 +78,16 @@ nav button{margin:0;background:none;color:var(--tx);font-size:.85rem}nav button.
     <div id="cuerpo"></div>
     <button id="excel" class="sec">⬇ Descargar para Excel</button>
   </section>
+  <section id="graficos" hidden>
+    <div class="stats" id="kpis"></div>
+    <div class="fila"><button id="gDia">Días</button><button id="gSem" class="sec">Semanas</button><button id="gMes" class="sec">Meses</button></div>
+    <div class="grafico"><b id="gTitulo"></b><div id="gDibujo"></div></div>
+  </section>
   <section id="ajustes" hidden>
     <button id="cargar">Actualizar personal y módulos</button>
     <button id="salir" class="sec">Cerrar sesión</button>
   </section>
-  <nav><button id="vEsc" class="on">📷 Escanear</button><button id="vRep">📊 Reporte</button><button id="vAju">⚙️ Ajustes</button></nav>
+  <nav><button id="vEsc" class="on">📷 Escanear</button><button id="vRep">📊 Reporte</button><button id="vGra">📈 Gráficos</button><button id="vAju">⚙️ Ajustes</button></nav>
 </main>
 <div id="flash" role="alert" hidden></div>
 
@@ -135,7 +146,7 @@ function destello(texto, ok) {
 
 async function actualizar(cred = sesion) {
   const d = await pedir({accion: 'catalogo'}, cred);
-  cat = {personal: d.personal, modulos: d.modulos};
+  cat = {personal: d.personal, modulos: d.modulos, auxiliares: d.auxiliares};
   poner('catalogo', cat);
   sesion = {usuario: cred.usuario, clave: cred.clave, nombre: d.nombre};
   poner('sesion', sesion);
@@ -157,8 +168,15 @@ function elegir(mod, fila) {
   $('oMod').replaceChildren(); $('oVar').replaceChildren();
   const [m, , estado, plantas, , cc] = actual();
   $('info').textContent = m ? `Estado: ${estado}. Plantas: ${plantas}. CC de costo: ${cc || 'sin dato'}.` : 'Elige módulo y figura o variedad para escanear.';
+  $('auxMod').value = m ? leer('auxMod', {})[hoy() + '|' + m] || '' : '';
+  $('auxs').replaceChildren(...(cat.auxiliares || []).map(n => new Option(n)));
   pintar(); iniciar();
 }
+$('auxMod').onchange = () => {
+  const m = actual()[0];
+  if (m) poner('auxMod', {...leer('auxMod', {}), [hoy() + '|' + m]: $('auxMod').value.trim()});
+  iniciar();
+};
 function opciones(input, caja, lista, texto, alElegir) {
   const q = $(input).value.trim().toLowerCase();
   $(caja).replaceChildren(...(q ? lista.filter(x => texto(x).toLowerCase().includes(q)) : []).map(x => {
@@ -188,7 +206,7 @@ $('fVar').oninput = () => {
 function pintar() {
   const [m, v] = actual();
   const n = registros.filter(r => r.fecha === hoy() && r.modulo === m && r.variedad === v && (r.figura || '') === (actual()[4] || '')).length;
-  $('estado').textContent = `En este módulo: ${n}. Pendientes de envío: ${registros.filter(r => !r.enviado).length}.`;
+  $('estado').textContent = `En este módulo: ${n}. Por enviar (se envían solos): ${registros.filter(r => !r.enviado).length}.`;
 }
 
 function registrar(codigo) {
@@ -197,9 +215,11 @@ function registrar(codigo) {
   if (!sesion) return;
   if (!modulo) return destello('Elige un módulo', false);
   if (!/^\d{3,10}$/.test(codigo)) return destello('Código no válido\n' + codigo, false);
+  const auxMod = $('auxMod').value.trim();
+  if (!auxMod) return destello('Falta el auxiliar del módulo', false);
   const id = [hoy(), codigo, modulo, variedad, figura].join('|');
   if (registros.some(r => r.id === id)) return destello('Ya estaba guardado\n' + codigo, false);
-  registros.push({id, fecha: hoy(), hora: new Date().toLocaleTimeString('es-PE'), codigo, modulo, variedad, figura, cc, usuario: sesion.usuario, enviado: false});
+  registros.push({id, fecha: hoy(), hora: new Date().toLocaleTimeString('es-PE'), codigo, modulo, variedad, figura, cc, auxMod, usuario: sesion.usuario, enviado: false});
   poner('registros', registros);
   const p = cat.personal[codigo];
   destello('✔ GUARDADO\n' + codigo + ' ' + (p ? p[0] : 'no está en PERSONAL'), !!p);
@@ -253,6 +273,8 @@ async function reporte() {
       const r = g[0], cultivo = [r.variedad, r.figura].filter(Boolean).join(' · '), fila = caja('persona'), texto = crear('div', `${r.codigo} ${r.nombre}`);
       const dias = new Set(g.map(x => x.fecha)).size;
       texto.append(crear('small', porMes ? `${cultivo}, días asistidos: ${dias}` : `${cultivo}, ${r.hora}`));
+      const auxs = [...new Set(g.map(x => x.auxMod).filter(Boolean))].join(', ');
+      texto.append(crear('small', 'Auxiliar de módulo: ' + (auxs || 'sin dato')));
       fila.append(crear('em', porMes ? dias : '✓'), texto);
       t.append(fila);
     });
@@ -273,8 +295,8 @@ $('pMes').onclick = () => periodo(true);
 $('dia').onchange = $('mes').onchange = reporte;
 $('excel').onclick = () => {
   if (!filas.length) return destello('No hay datos para descargar', false);
-  const csv = [['FECHA', 'HORA', 'CODIGO', 'DATOS', 'MODULO', 'VARIEDAD', 'FIGURA', 'CC DE COSTO']]
-    .concat(filas.map(r => [r.fecha, r.hora, r.codigo, r.nombre, r.modulo, r.variedad, r.figura || '', r.cc || '']))
+  const csv = [['FECHA', 'HORA', 'CODIGO', 'DATOS', 'MODULO', 'VARIEDAD', 'FIGURA', 'CC DE COSTO', 'AUXILIAR DE MODULO']]
+    .concat(filas.map(r => [r.fecha, r.hora, r.codigo, r.nombre, r.modulo, r.variedad, r.figura || '', r.cc || '', r.auxMod || '']))
     .map(f => f.map(v => `"${String(v).replace(/^[=+\-@]/, "'$&").replace(/"/g, '""')}"`).join(';')).join('\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], {type: 'text/csv'}));
@@ -283,7 +305,7 @@ $('excel').onclick = () => {
 };
 
 let lector, iniciando, ultimo = '', t = 0;
-const enEscaner = () => sesion && actual()[0] && !$('escaner').hidden && !document.hidden;
+const enEscaner = () => sesion && actual()[0] && $('auxMod').value.trim() && !$('escaner').hidden && !document.hidden;
 async function iniciar() {
   if (lector || iniciando || !enEscaner()) return;
   iniciando = true;
@@ -307,14 +329,59 @@ async function detener() {
   const viejo = lector; lector = null;
   await viejo.stop(); viejo.clear();
 }
+let historia = [], modo = 'gDia';
+async function cargarGraficos() {
+  $('gTitulo').textContent = 'Cargando…'; $('gDibujo').replaceChildren(); $('kpis').replaceChildren();
+  try { await enviar(); historia = (await pedir({accion: 'reporte', fecha: ''})).datos; }
+  catch (e) { historia = registros; aviso('Gráficos solo con datos de este celular', false); }
+  dibujar();
+}
+function dibujar() {
+  const porDia = {};
+  historia.forEach(r => (porDia[r.fecha] ||= new Set()).add(r.codigo));
+  const fechas = Object.keys(porDia).sort();
+  const lunes = f => { const d = new Date(f + 'T12:00'); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return d.toLocaleDateString('en-CA'); };
+  const promedio = fs => fs.length ? Math.round(fs.reduce((t, f) => t + porDia[f].size, 0) / fs.length) : 0;
+  const corto = f => f.slice(8) + '/' + f.slice(5, 7);
+  const personasMes = m => new Set(historia.filter(r => r.fecha.startsWith(m)).map(r => r.codigo)).size;
+  $('kpis').replaceChildren(
+    dato(porDia[hoy()]?.size || 0, 'Hoy'),
+    dato(promedio(fechas.filter(f => lunes(f) === lunes(hoy()))), 'Promedio diario semana'),
+    dato(personasMes(hoy().slice(0, 7)), 'Personas del mes'));
+  let puntos, titulo;
+  if (modo === 'gDia') {
+    titulo = 'Personal por día (últimos 7 con registro)';
+    puntos = fechas.slice(-7).map(f => [corto(f), porDia[f].size]);
+  } else if (modo === 'gSem') {
+    titulo = 'Promedio diario por semana';
+    puntos = [...new Set(fechas.map(lunes))].slice(-6).map(l => [corto(l), promedio(fechas.filter(f => lunes(f) === l))]);
+  } else {
+    titulo = 'Personas distintas por mes';
+    puntos = [...new Set(fechas.map(f => f.slice(0, 7)))].slice(-6).map(m => [m.slice(5) + '/' + m.slice(2, 4), personasMes(m)]);
+  }
+  $('gTitulo').textContent = puntos.length ? titulo : 'Todavía no hay datos';
+  const max = Math.max(1, ...puntos.map(p => p[1])), ancho = 320 / (puntos.length || 1);
+  const x = i => ancho * i + ancho / 2, y = v => 150 - v / max * 125;
+  const forma = modo === 'gSem'
+    ? `<polyline fill="none" stroke="#ff9935" stroke-width="3" points="${puntos.map((p, i) => x(i) + ',' + y(p[1])).join(' ')}"/>` + puntos.map((p, i) => `<circle cx="${x(i)}" cy="${y(p[1])}" r="4" fill="#ff9935"/>`).join('')
+    : puntos.map((p, i) => `<rect x="${x(i) - 14}" y="${y(p[1])}" width="28" height="${150 - y(p[1])}" rx="6" fill="#ff9935"/>`).join('');
+  $('gDibujo').innerHTML = `<svg viewBox="0 0 320 170">${forma}${puntos.map((p, i) => `<text text-anchor="middle" x="${x(i)}" y="${y(p[1]) - 7}">${p[1]}</text><text text-anchor="middle" x="${x(i)}" y="166">${p[0].replace(/[^\d/]/g, '')}</text>`).join('')}</svg>`;
+}
+['gDia', 'gSem', 'gMes'].forEach(id => $(id).onclick = () => {
+  modo = id;
+  ['gDia', 'gSem', 'gMes'].forEach(b => $(b).className = b === id ? '' : 'sec');
+  dibujar();
+});
+
 function vista(nombre) {
-  [['escaner', 'vEsc'], ['reporte', 'vRep'], ['ajustes', 'vAju']].forEach(([v, b]) => {
+  [['escaner', 'vEsc'], ['reporte', 'vRep'], ['graficos', 'vGra'], ['ajustes', 'vAju']].forEach(([v, b]) => {
     $(v).hidden = v !== nombre;
     $(b).className = v === nombre ? 'on' : '';
   });
   if (nombre === 'escaner') return iniciar();
   detener();
   if (nombre === 'reporte') reporte();
+  if (nombre === 'graficos') cargarGraficos();
 }
 
 $('entrar').onclick = async () => {
@@ -349,18 +416,7 @@ $('vAju').onclick = () => vista('ajustes');
 $('vRep').onclick = () => vista('reporte');
 $('cam').onclick = iniciar;
 $('add').onclick = () => { registrar($('manual').value); $('manual').value = ''; };
-$('sync').onclick = async () => {
-  const pendientes = () => registros.filter(r => !r.enviado).length;
-  const n = pendientes();
-  if (!n) return destello('✔ No hay pendientes\nTodo está enviado', true);
-  if (!navigator.onLine) return destello('Sin internet\n' + n + ' pendientes en el celular', false);
-  aviso('Enviando ' + n + '…', true);
-  await enviar();
-  const quedan = pendientes();
-  if (quedan) return destello('No se pudo enviar\nPendientes: ' + quedan, false);
-  aviso('', true);
-  destello('✔ Enviados: ' + n, true);
-};
+setInterval(enviar, 30000);
 window.addEventListener('online', enviar);
 document.addEventListener('visibilitychange', () => document.hidden ? detener() : iniciar());
 mostrar();
