@@ -76,7 +76,7 @@ const $ = id => document.getElementById(id);
 const leer = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch (e) { return d; } };
 const poner = (k, v) => localStorage.setItem(k, JSON.stringify(v));
 let registros = leer('registros', []), cat = leer('catalogo', {personal: {}, modulos: []});
-let sesion = leer('sesion', null), [selMod, selVar] = leer('seleccion', ['', '']);
+let sesion = leer('sesion', null), [selMod, selVar] = ['', ''];
 const hoy = () => new Date().toLocaleDateString('en-CA');
 const actual = () => cat.modulos.find(m => m[0] === selMod && m[1] === selVar) || ['', '', '', ''];
 const crear = (tag, texto) => { const e = document.createElement(tag); e.textContent = texto; return e; };
@@ -142,7 +142,6 @@ function elegir(mod, vari) {
   selMod = mod; selVar = vari;
   const variedades = cat.modulos.filter(m => m[0] === mod).map(m => m[1]);
   if (mod && !variedades.includes(selVar)) selVar = variedades.length === 1 ? variedades[0] : '';
-  poner('seleccion', [selMod, selVar]);
   $('fMod').value = selMod; $('fVar').value = selVar;
   $('oMod').replaceChildren(); $('oVar').replaceChildren();
   const [m, , estado, plantas] = actual();
@@ -273,6 +272,7 @@ $('cargar').onclick = async () => {
 };
 $('salir').onclick = () => {
   localStorage.removeItem('sesion'); sesion = null;
+  selMod = ''; selVar = ''; $('manual').value = '';
   detener(); vista(false); aviso('', true); mostrar();
 };
 $('vEsc').onclick = () => vista(false);
