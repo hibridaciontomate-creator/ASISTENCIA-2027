@@ -63,8 +63,8 @@ nav button{font-size:.75rem;padding:10px 2px}
       <input id="fVar" placeholder="🔍 Digita figura o variedad" autocomplete="off">
       <div id="oVar" class="opciones"></div>
     </div>
-    <input id="auxMod" list="auxs" placeholder="👷 Auxiliar del módulo" autocomplete="off">
-    <datalist id="auxs"></datalist>
+    <input id="auxMod" placeholder="👷 Auxiliar del módulo" autocomplete="off">
+    
     <p id="info"></p>
     <div id="lector"></div>
     <button id="cam" hidden>Activar cámara</button>
@@ -82,6 +82,8 @@ nav button{font-size:.75rem;padding:10px 2px}
     <div class="stats" id="kpis"></div>
     <div class="fila"><button id="gDia">Días</button><button id="gSem" class="sec">Semanas</button><button id="gMes" class="sec">Meses</button></div>
     <div class="grafico"><b id="gTitulo"></b><div id="gDibujo"></div></div>
+    <div class="fila"><button id="pHoy">Hoy</button><button id="pDelMes" class="sec">Este mes</button></div>
+    <div id="grupos"></div>
   </section>
   <section id="ajustes" hidden>
     <button id="cargar">Actualizar personal y módulos</button>
@@ -97,7 +99,7 @@ const $ = id => document.getElementById(id);
 const leer = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch (e) { return d; } };
 const poner = (k, v) => localStorage.setItem(k, JSON.stringify(v));
 let registros = leer('registros', []), cat = leer('catalogo', {personal: {}, modulos: []});
-let sesion = null, [selMod, selFila] = ['', null];
+let sesion = JSON.parse(sessionStorage.getItem('activa') || 'null'), [selMod, selFila] = ['', null];
 const hoy = () => new Date().toLocaleDateString('en-CA');
 const actual = () => selFila || ['', '', '', ''];
 const crear = (tag, texto) => { const e = document.createElement(tag); e.textContent = texto; return e; };
@@ -153,12 +155,15 @@ async function actualizar(cred = sesion) {
 }
 
 function mostrar() {
+  if (sesion) sessionStorage.setItem('activa', JSON.stringify(sesion));
+  else sessionStorage.removeItem('activa');
   $('login').hidden = !!sesion;
   $('app').hidden = !sesion;
   $('quien').textContent = sesion ? '👤 Auxiliar: ' + sesion.nombre : '';
   if (sesion) { elegir(selMod, selFila); enviar(); }
 }
 
+let filaPrevia = '';
 const etiqueta = m => [m[1], m[4]].filter(Boolean).join(' · ');
 function elegir(mod, fila) {
   selMod = mod;
@@ -167,16 +172,13 @@ function elegir(mod, fila) {
   $('fMod').value = selMod; $('fVar').value = selFila ? etiqueta(selFila) : '';
   $('oMod').replaceChildren(); $('oVar').replaceChildren();
   const [m, , estado, plantas, , cc] = actual();
-  $('info').textContent = m ? `Estado: ${estado}. Plantas: ${plantas}. CC de costo: ${cc || 'sin dato'}.` : 'Elige módulo y figura o variedad para escanear.';
-  $('auxMod').value = m ? leer('auxMod', {})[hoy() + '|' + m] || '' : '';
-  $('auxs').replaceChildren(...(cat.auxiliares || []).map(n => new Option(n)));
+  $('info').textContent = m ? `Estado: ${estado}. Plantas: ${plantas}. CC de costo: ${cc || 'sin dato'}. Coordinador: ${actual()[6] || 'sin dato'}.` : 'Elige módulo y figura o variedad para escanear.';
+  const actualFila = m ? [m, actual()[1], actual()[4]].join('|') : '';
+  if (actualFila !== filaPrevia) $('auxMod').value = '';
+  filaPrevia = actualFila;
   pintar(); iniciar();
 }
-$('auxMod').onchange = () => {
-  const m = actual()[0];
-  if (m) poner('auxMod', {...leer('auxMod', {}), [hoy() + '|' + m]: $('auxMod').value.trim()});
-  iniciar();
-};
+$('auxMod').onchange = () => iniciar();
 function opciones(input, caja, lista, texto, alElegir) {
   const q = $(input).value.trim().toLowerCase();
   $(caja).replaceChildren(...(q ? lista.filter(x => texto(x).toLowerCase().includes(q)) : []).map(x => {
@@ -186,10 +188,12 @@ function opciones(input, caja, lista, texto, alElegir) {
   }));
 }
 $('fMod').oninput = () => {
+  $('auxMod').value = ''; filaPrevia = '';
   selMod = ''; selFila = null; $('fVar').value = ''; $('oVar').replaceChildren();
   opciones('fMod', 'oMod', [...new Set(cat.modulos.map(m => m[0]))], v => v, v => elegir(v, null));
 };
 $('fVar').oninput = () => {
+  $('auxMod').value = ''; filaPrevia = '';
   selFila = null;
   opciones('fVar', 'oVar', cat.modulos.filter(m => !selMod || m[0] === selMod), m => selMod ? etiqueta(m) : etiqueta(m) + ' (módulo ' + m[0] + ')', m => elegir(m[0], m));
 };
@@ -219,7 +223,7 @@ function registrar(codigo) {
   if (!auxMod) return destello('Falta el auxiliar del módulo', false);
   const id = [hoy(), codigo, modulo, variedad, figura].join('|');
   if (registros.some(r => r.id === id)) return destello('Ya estaba guardado\n' + codigo, false);
-  registros.push({id, fecha: hoy(), hora: new Date().toLocaleTimeString('es-PE'), codigo, modulo, variedad, figura, cc, auxMod, usuario: sesion.usuario, enviado: false});
+  registros.push({id, fecha: hoy(), hora: new Date().toLocaleTimeString('es-PE'), codigo, modulo, variedad, figura, cc, auxMod, coord: actual()[6] || '', usuario: sesion.usuario, enviado: false});
   poner('registros', registros);
   const p = cat.personal[codigo];
   destello('✔ GUARDADO\n' + codigo + ' ' + (p ? p[0] : 'no está en PERSONAL'), !!p);
@@ -274,7 +278,7 @@ async function reporte() {
       const dias = new Set(g.map(x => x.fecha)).size;
       texto.append(crear('small', porMes ? `${cultivo}, días asistidos: ${dias}` : `${cultivo}, ${r.hora}`));
       const auxs = [...new Set(g.map(x => x.auxMod).filter(Boolean))].join(', ');
-      texto.append(crear('small', 'Auxiliar de módulo: ' + (auxs || 'sin dato')));
+      texto.append(crear('small', 'Auxiliar de módulo: ' + (auxs || 'sin dato') + '. Coordinador: ' + (r.coord || 'sin dato')));
       fila.append(crear('em', porMes ? dias : '✓'), texto);
       t.append(fila);
     });
@@ -295,8 +299,8 @@ $('pMes').onclick = () => periodo(true);
 $('dia').onchange = $('mes').onchange = reporte;
 $('excel').onclick = () => {
   if (!filas.length) return destello('No hay datos para descargar', false);
-  const csv = [['FECHA', 'HORA', 'CODIGO', 'DATOS', 'MODULO', 'VARIEDAD', 'FIGURA', 'CC DE COSTO', 'AUXILIAR DE MODULO']]
-    .concat(filas.map(r => [r.fecha, r.hora, r.codigo, r.nombre, r.modulo, r.variedad, r.figura || '', r.cc || '', r.auxMod || '']))
+  const csv = [['FECHA', 'HORA', 'CODIGO', 'DATOS', 'MODULO', 'VARIEDAD', 'FIGURA', 'CC DE COSTO', 'AUXILIAR DE MODULO', 'COORDINADOR']]
+    .concat(filas.map(r => [r.fecha, r.hora, r.codigo, r.nombre, r.modulo, r.variedad, r.figura || '', r.cc || '', r.auxMod || '', r.coord || '']))
     .map(f => f.map(v => `"${String(v).replace(/^[=+\-@]/, "'$&").replace(/"/g, '""')}"`).join(';')).join('\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], {type: 'text/csv'}));
@@ -314,7 +318,7 @@ async function iniciar() {
     await nuevo.start({facingMode: 'environment'}, {fps: 10, qrbox: {width: 260, height: 160}}, texto => {
       const repetido = texto === ultimo && Date.now() - t < 3000;
       ultimo = texto; t = Date.now();
-      if (!repetido && enEscaner()) registrar(texto);
+      if (!repetido && actual()[0] && !$('escaner').hidden) registrar(texto);
     });
     lector = nuevo;
     $('cam').hidden = true;
@@ -336,7 +340,32 @@ async function cargarGraficos() {
   catch (e) { historia = registros; aviso('Gráficos solo con datos de este celular', false); }
   dibujar();
 }
+let soloMes = false;
+function porGrupo() {
+  const lista = historia.filter(r => soloMes ? r.fecha.startsWith(hoy().slice(0, 7)) : r.fecha === hoy());
+  $('grupos').replaceChildren(...[['modulo', 'Personal por módulo'], ['auxMod', 'Personal por auxiliar de módulo'], ['coord', 'Personal por coordinador']].map(([campo, titulo]) => {
+    const g = {};
+    lista.forEach(r => (g[r[campo] || 'Sin dato'] ||= new Set()).add(r.codigo));
+    const filasG = Object.entries(g).sort((a, b) => b[1].size - a[1].size);
+    const max = Math.max(1, ...filasG.map(f => f[1].size));
+    const t = caja('grafico');
+    t.append(crear('b', titulo), ...(filasG.length ? filasG.map(([nombre, set]) => {
+      const fila = crear('div', `${nombre}: ${set.size}`), barra = caja('barra'), i = crear('i', '');
+      fila.style.marginTop = '10px';
+      i.style.width = set.size / max * 100 + '%';
+      barra.append(i); fila.append(barra);
+      return fila;
+    }) : [crear('p', 'Sin registros')]));
+    return t;
+  }));
+}
+[['pHoy', false], ['pDelMes', true]].forEach(([id, mes]) => $(id).onclick = () => {
+  soloMes = mes;
+  $('pHoy').className = mes ? 'sec' : ''; $('pDelMes').className = mes ? '' : 'sec';
+  porGrupo();
+});
 function dibujar() {
+  porGrupo();
   const porDia = {};
   historia.forEach(r => (porDia[r.fecha] ||= new Set()).add(r.codigo));
   const fechas = Object.keys(porDia).sort();
