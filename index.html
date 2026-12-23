@@ -56,7 +56,7 @@ nav button{margin:0;background:none;color:var(--tx);font-size:.85rem}nav button.
       <div id="oMod" class="opciones"></div>
     </div>
     <div class="buscador">
-      <input id="fVar" placeholder="🔍 Digita la variedad" autocomplete="off">
+      <input id="fVar" placeholder="🔍 Digita figura o variedad" autocomplete="off">
       <div id="oVar" class="opciones"></div>
     </div>
     <p id="info"></p>
@@ -86,9 +86,9 @@ const $ = id => document.getElementById(id);
 const leer = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch (e) { return d; } };
 const poner = (k, v) => localStorage.setItem(k, JSON.stringify(v));
 let registros = leer('registros', []), cat = leer('catalogo', {personal: {}, modulos: []});
-let sesion = leer('sesion', null), [selMod, selVar] = ['', ''];
+let sesion = null, [selMod, selFila] = ['', null];
 const hoy = () => new Date().toLocaleDateString('en-CA');
-const actual = () => cat.modulos.find(m => m[0] === selMod && m[1] === selVar) || ['', '', '', ''];
+const actual = () => selFila || ['', '', '', ''];
 const crear = (tag, texto) => { const e = document.createElement(tag); e.textContent = texto; return e; };
 
 function reloj() {
@@ -145,30 +145,37 @@ function mostrar() {
   $('login').hidden = !!sesion;
   $('app').hidden = !sesion;
   $('quien').textContent = sesion ? '👤 Auxiliar: ' + sesion.nombre : '';
-  if (sesion) { elegir(selMod, selVar); enviar(); }
+  if (sesion) { elegir(selMod, selFila); enviar(); }
 }
 
-function elegir(mod, vari) {
-  selMod = mod; selVar = vari;
-  const variedades = cat.modulos.filter(m => m[0] === mod).map(m => m[1]);
-  if (mod && !variedades.includes(selVar)) selVar = variedades.length === 1 ? variedades[0] : '';
-  $('fMod').value = selMod; $('fVar').value = selVar;
+const etiqueta = m => [m[1], m[4]].filter(Boolean).join(' · ');
+function elegir(mod, fila) {
+  selMod = mod;
+  const filasMod = cat.modulos.filter(m => m[0] === mod);
+  selFila = fila && filasMod.find(m => etiqueta(m) === etiqueta(fila)) || (filasMod.length === 1 ? filasMod[0] : null);
+  $('fMod').value = selMod; $('fVar').value = selFila ? etiqueta(selFila) : '';
   $('oMod').replaceChildren(); $('oVar').replaceChildren();
-  const [m, , estado, plantas] = actual();
-  $('info').textContent = m ? `Estado: ${estado}. Plantas: ${plantas}.` : 'Elige módulo y variedad para escanear.';
+  const [m, , estado, plantas, , cc] = actual();
+  $('info').textContent = m ? `Estado: ${estado}. Plantas: ${plantas}. CC de costo: ${cc || 'sin dato'}.` : 'Elige módulo y figura o variedad para escanear.';
   pintar(); iniciar();
 }
-function filtro(input, caja, columna, alElegir) {
-  $(input).oninput = () => {
-    const q = $(input).value.trim().toLowerCase();
-    if (columna === 0) { selMod = ''; selVar = ''; $('fVar').value = ''; } else selVar = '';
-    const valores = [...new Set(cat.modulos.filter(m => columna === 0 || !selMod || m[0] === selMod).map(m => m[columna]))];
-    $(caja).replaceChildren(...(q ? valores.filter(v => v.toLowerCase().includes(q)) : []).map(v => {
-      const b = crear('button', v);
-      b.onclick = () => alElegir(v);
-      return b;
-    }));
-  };
+function opciones(input, caja, lista, texto, alElegir) {
+  const q = $(input).value.trim().toLowerCase();
+  $(caja).replaceChildren(...(q ? lista.filter(x => texto(x).toLowerCase().includes(q)) : []).map(x => {
+    const b = crear('button', texto(x));
+    b.onclick = () => alElegir(x);
+    return b;
+  }));
+}
+$('fMod').oninput = () => {
+  selMod = ''; selFila = null; $('fVar').value = ''; $('oVar').replaceChildren();
+  opciones('fMod', 'oMod', [...new Set(cat.modulos.map(m => m[0]))], v => v, v => elegir(v, null));
+};
+$('fVar').oninput = () => {
+  selFila = null;
+  opciones('fVar', 'oVar', cat.modulos.filter(m => !selMod || m[0] === selMod), m => selMod ? etiqueta(m) : etiqueta(m) + ' (módulo ' + m[0] + ')', m => elegir(m[0], m));
+};
+[['fMod', 'oMod'], ['fVar', 'oVar']].forEach(([input, caja]) => {
   $(input).onfocus = () => $(input).select();
   $(input).onkeydown = e => {
     if (e.key !== 'Enter') return;
@@ -176,25 +183,23 @@ function filtro(input, caja, columna, alElegir) {
     const exacto = botones.find(b => b.textContent.toLowerCase() === $(input).value.trim().toLowerCase());
     if (botones.length) (exacto || botones[0]).click();
   };
-}
-filtro('fMod', 'oMod', 0, v => elegir(v, selVar));
-filtro('fVar', 'oVar', 1, v => elegir(selMod, v));
+});
 
 function pintar() {
   const [m, v] = actual();
-  const n = registros.filter(r => r.fecha === hoy() && r.modulo === m && r.variedad === v).length;
+  const n = registros.filter(r => r.fecha === hoy() && r.modulo === m && r.variedad === v && (r.figura || '') === (actual()[4] || '')).length;
   $('estado').textContent = `En este módulo: ${n}. Pendientes de envío: ${registros.filter(r => !r.enviado).length}.`;
 }
 
 function registrar(codigo) {
   codigo = codigo.trim();
-  const [modulo, variedad] = actual();
+  const [modulo, variedad, , , figura = '', cc = ''] = actual();
   if (!sesion) return;
   if (!modulo) return destello('Elige un módulo', false);
   if (!/^\d{3,10}$/.test(codigo)) return destello('Código no válido\n' + codigo, false);
-  const id = [hoy(), codigo, modulo, variedad].join('|');
+  const id = [hoy(), codigo, modulo, variedad, figura].join('|');
   if (registros.some(r => r.id === id)) return destello('Ya estaba guardado\n' + codigo, false);
-  registros.push({id, fecha: hoy(), hora: new Date().toLocaleTimeString('es-PE'), codigo, modulo, variedad, usuario: sesion.usuario, enviado: false});
+  registros.push({id, fecha: hoy(), hora: new Date().toLocaleTimeString('es-PE'), codigo, modulo, variedad, figura, cc, usuario: sesion.usuario, enviado: false});
   poner('registros', registros);
   const p = cat.personal[codigo];
   destello('✔ GUARDADO\n' + codigo + ' ' + (p ? p[0] : 'no está en PERSONAL'), !!p);
@@ -239,15 +244,15 @@ async function reporte() {
   datos.forEach(r => (grupos[r.modulo] ||= []).push(r));
   const tarjetas = Object.entries(grupos).sort().map(([modulo, lista]) => {
     const gente = {};
-    lista.forEach(r => (gente[r.codigo + '|' + r.variedad] ||= []).push(r));
+    lista.forEach(r => (gente[[r.codigo, r.variedad, r.figura].join('|')] ||= []).push(r));
     const t = crear('details', ''), barra = caja('barra'), i = crear('i', '');
     i.style.width = Math.round(lista.length / datos.length * 100) + '%';
     barra.append(i);
     t.append(crear('summary', `Módulo ${modulo}: ${new Set(lista.map(r => r.codigo)).size} personas`), barra);
     Object.values(gente).forEach(g => {
-      const r = g[0], fila = caja('persona'), texto = crear('div', `${r.codigo} ${r.nombre}`);
+      const r = g[0], cultivo = [r.variedad, r.figura].filter(Boolean).join(' · '), fila = caja('persona'), texto = crear('div', `${r.codigo} ${r.nombre}`);
       const dias = new Set(g.map(x => x.fecha)).size;
-      texto.append(crear('small', porMes ? `${r.variedad}, días asistidos: ${dias}` : `${r.variedad}, ${r.hora}`));
+      texto.append(crear('small', porMes ? `${cultivo}, días asistidos: ${dias}` : `${cultivo}, ${r.hora}`));
       fila.append(crear('em', porMes ? dias : '✓'), texto);
       t.append(fila);
     });
@@ -268,8 +273,8 @@ $('pMes').onclick = () => periodo(true);
 $('dia').onchange = $('mes').onchange = reporte;
 $('excel').onclick = () => {
   if (!filas.length) return destello('No hay datos para descargar', false);
-  const csv = [['FECHA', 'HORA', 'CODIGO', 'DATOS', 'MODULO', 'VARIEDAD']]
-    .concat(filas.map(r => [r.fecha, r.hora, r.codigo, r.nombre, r.modulo, r.variedad]))
+  const csv = [['FECHA', 'HORA', 'CODIGO', 'DATOS', 'MODULO', 'VARIEDAD', 'FIGURA', 'CC DE COSTO']]
+    .concat(filas.map(r => [r.fecha, r.hora, r.codigo, r.nombre, r.modulo, r.variedad, r.figura || '', r.cc || '']))
     .map(f => f.map(v => `"${String(v).replace(/^[=+\-@]/, "'$&").replace(/"/g, '""')}"`).join(';')).join('\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], {type: 'text/csv'}));
@@ -313,11 +318,18 @@ function vista(nombre) {
 }
 
 $('entrar').onclick = async () => {
+  const cred = {usuario: $('usuario').value.trim(), clave: $('clave').value};
   aviso('Ingresando…', true);
   try {
-    await actualizar({usuario: $('usuario').value.trim(), clave: $('clave').value});
-    $('clave').value = ''; aviso('', true); mostrar();
-  } catch (e) { aviso('No se pudo ingresar: ' + e.message, false); }
+    await actualizar(cred);
+  } catch (e) {
+    const g = leer('sesion', null);
+    const sinRed = !navigator.onLine || e instanceof TypeError;
+    if (!sinRed || !g || g.usuario !== cred.usuario || g.clave !== cred.clave)
+      return aviso('No se pudo ingresar: ' + e.message, false);
+    sesion = g;
+  }
+  $('clave').value = ''; aviso('', true); mostrar();
 };
 const conEnter = (id, boton) => $(id).addEventListener('keydown', e => {
   if (e.key === 'Enter') { e.preventDefault(); $(boton).click(); }
@@ -328,8 +340,8 @@ $('cargar').onclick = async () => {
   catch (e) { aviso('No se pudo actualizar: ' + e.message, false); }
 };
 $('salir').onclick = () => {
-  localStorage.removeItem('sesion'); sesion = null;
-  selMod = ''; selVar = ''; $('manual').value = '';
+  sesion = null;
+  selMod = ''; selFila = null; $('manual').value = '';
   detener(); vista('escaner'); aviso('', true); mostrar();
 };
 $('vEsc').onclick = () => vista('escaner');
@@ -337,7 +349,18 @@ $('vAju').onclick = () => vista('ajustes');
 $('vRep').onclick = () => vista('reporte');
 $('cam').onclick = iniciar;
 $('add').onclick = () => { registrar($('manual').value); $('manual').value = ''; };
-$('sync').onclick = enviar;
+$('sync').onclick = async () => {
+  const pendientes = () => registros.filter(r => !r.enviado).length;
+  const n = pendientes();
+  if (!n) return destello('✔ No hay pendientes\nTodo está enviado', true);
+  if (!navigator.onLine) return destello('Sin internet\n' + n + ' pendientes en el celular', false);
+  aviso('Enviando ' + n + '…', true);
+  await enviar();
+  const quedan = pendientes();
+  if (quedan) return destello('No se pudo enviar\nPendientes: ' + quedan, false);
+  aviso('', true);
+  destello('✔ Enviados: ' + n, true);
+};
 window.addEventListener('online', enviar);
 document.addEventListener('visibilitychange', () => document.hidden ? detener() : iniciar());
 mostrar();
