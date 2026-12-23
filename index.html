@@ -4,16 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Control de personal en campo</title>
-<script>
-// PEGA AQUÍ TU URL DE APPS SCRIPT (termina en /exec)
-const URL_SCRIPT = 'https://script.google.com/macros/s/AKfycbw3POrR6uWVQ59t5nhZLWgsOWWHkhOKyUyMiS18uYyY68VIsZ0Ae1gZhNsHZ2Rnff47/exec';
-</script>
+<script src="config.js"></script>
 <style>
-:root{--bg:#f1f2fb;--card:#fff;--tx:#1c1f45;--ac:#4a43c4;--ln:#d6d8f0;--ok:#0b7a63;--mal:#b4462a;color-scheme:light dark}
-@media(prefers-color-scheme:dark){:root{--bg:#11132a;--card:#1c1f3d;--tx:#eceeff;--ac:#6a63e0;--ln:#353a68;--ok:#3fd0ae;--mal:#ff9a7a}}
+:root{--bg:#faf6f1;--card:#fff;--tx:#67523f;--ac:#ff9935;--ln:#eaded2;--ok:#2e7d32;--mal:#b3261e;color-scheme:light}
 *{box-sizing:border-box}
 body{margin:0 auto;max-width:520px;padding:12px;background:var(--bg);color:var(--tx);font:16px system-ui,sans-serif}
-header{background:linear-gradient(135deg,#23285c,#5b4bd6 70%,#1496a0);color:#fff;border-radius:20px;padding:18px}
+header{background:#fff;color:#67523f;border-bottom:6px solid #ff9935;text-align:center;border-radius:20px;padding:18px}
 h1{font-size:1.2rem;margin:0 0 6px}
 #reloj{font-size:2rem;font-weight:800}
 input,button{font:inherit;width:100%;padding:13px;margin-top:8px;border-radius:12px;border:1px solid var(--ln);background:var(--card);color:var(--tx)}
@@ -22,8 +18,8 @@ button.sec{background:transparent;color:var(--ac);border:1px solid var(--ln)}
 .fila{display:flex;gap:8px}
 .buscador{border:2px solid var(--ac);border-radius:14px;background:var(--card);margin-top:12px;overflow:hidden}
 .buscador input{border:0;margin:0}
-#opciones{max-height:220px;overflow:auto}
-#opciones button{margin:0;border-radius:0;background:var(--card);color:var(--tx);border-top:1px solid var(--ln);text-align:left}
+.opciones{max-height:220px;overflow:auto}
+.opciones button{margin:0;border-radius:0;background:var(--card);color:var(--tx);border-top:1px solid var(--ln);text-align:left}
 #lector{margin-top:10px;border-radius:16px;overflow:hidden}
 .tarjeta{background:var(--card);border-radius:14px;padding:12px;margin-top:10px}
 .tarjeta h3{margin:0 0 6px;font-size:1rem;color:var(--ac)}
@@ -32,10 +28,12 @@ button.sec{background:transparent;color:var(--ac);border:1px solid var(--ln)}
 #flash{position:fixed;left:12px;right:12px;bottom:20px;max-width:496px;margin:auto;padding:22px;border-radius:18px;background:#0b7a63;color:#fff;font-size:1.4rem;font-weight:800;text-align:center;white-space:pre-line}
 #flash.mal{background:#b4462a}
 [hidden]{display:none!important}
+.logo{display:block;width:135px;margin:0 auto 8px}
 </style>
 </head>
 <body>
 <header>
+  <img class="logo" src="data:image/png;base64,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" alt="Natu Peru Seeds">
   <h1>Control de personal en campo</h1>
   <div id="reloj"></div><div id="fecha"></div>
   <div id="quien"></div>
@@ -52,8 +50,12 @@ button.sec{background:transparent;color:var(--ac);border:1px solid var(--ln)}
   <div class="fila"><button id="vEsc">Escanear</button><button id="vRep" class="sec">Reporte</button></div>
   <section id="escaner">
     <div class="buscador">
-      <input id="filtro" placeholder="🔍 Digita módulo o variedad" autocomplete="off">
-      <div id="opciones"></div>
+      <input id="fMod" placeholder="🔍 Digita el módulo" autocomplete="off">
+      <div id="oMod" class="opciones"></div>
+    </div>
+    <div class="buscador">
+      <input id="fVar" placeholder="🔍 Digita la variedad" autocomplete="off">
+      <div id="oVar" class="opciones"></div>
     </div>
     <p id="info"></p>
     <div id="lector"></div>
@@ -74,10 +76,9 @@ const $ = id => document.getElementById(id);
 const leer = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch (e) { return d; } };
 const poner = (k, v) => localStorage.setItem(k, JSON.stringify(v));
 let registros = leer('registros', []), cat = leer('catalogo', {personal: {}, modulos: []});
-let sesion = leer('sesion', null), sel = leer('sel', '');
+let sesion = leer('sesion', null), [selMod, selVar] = leer('seleccion', ['', '']);
 const hoy = () => new Date().toLocaleDateString('en-CA');
-const clave = m => m[0] + '|' + m[1];
-const actual = () => cat.modulos.find(m => clave(m) === sel) || ['', '', '', ''];
+const actual = () => cat.modulos.find(m => m[0] === selMod && m[1] === selVar) || ['', '', '', ''];
 const crear = (tag, texto) => { const e = document.createElement(tag); e.textContent = texto; return e; };
 
 function reloj() {
@@ -88,8 +89,8 @@ function reloj() {
 setInterval(reloj, 1000); reloj();
 
 async function pedir(datos, cred = sesion) {
-  if (!/^https:\/\/script\.google\.com\/.+\/exec$/.test(URL_SCRIPT))
-    throw new Error('falta pegar el link /exec en index.html');
+  if (typeof URL_SCRIPT === 'undefined' || !/^https:\/\/script\.google\.com\/.+\/exec$/.test(URL_SCRIPT))
+    throw new Error('falta pegar el link /exec en config.js');
   const res = await fetch(URL_SCRIPT, {method: 'POST', body: JSON.stringify({usuario: cred.usuario, clave: cred.clave, ...datos})});
   let data;
   try { data = await res.json(); }
@@ -134,28 +135,41 @@ function mostrar() {
   $('login').hidden = !!sesion;
   $('app').hidden = !sesion;
   $('quien').textContent = sesion ? '👤 Auxiliar: ' + sesion.nombre : '';
-  if (sesion) { elegir(sel); enviar(); }
+  if (sesion) { elegir(selMod, selVar); enviar(); }
 }
 
-function elegir(k) {
-  sel = k; poner('sel', k);
-  const [m, v, estado, plantas] = actual();
-  $('filtro').value = m ? m + ', ' + v : '';
-  $('info').textContent = m ? `Estado: ${estado}. Plantas: ${plantas}.` : 'Elige un módulo para escanear.';
-  $('opciones').replaceChildren();
+function elegir(mod, vari) {
+  selMod = mod; selVar = vari;
+  const variedades = cat.modulos.filter(m => m[0] === mod).map(m => m[1]);
+  if (mod && !variedades.includes(selVar)) selVar = variedades.length === 1 ? variedades[0] : '';
+  poner('seleccion', [selMod, selVar]);
+  $('fMod').value = selMod; $('fVar').value = selVar;
+  $('oMod').replaceChildren(); $('oVar').replaceChildren();
+  const [m, , estado, plantas] = actual();
+  $('info').textContent = m ? `Estado: ${estado}. Plantas: ${plantas}.` : 'Elige módulo y variedad para escanear.';
   pintar(); iniciar();
 }
-$('filtro').oninput = () => {
-  const q = $('filtro').value.trim().toLowerCase();
-  sel = '';
-  $('info').textContent = 'Elige una opción de la lista.';
-  $('opciones').replaceChildren(...(q ? cat.modulos.filter(m => (m[0] + ', ' + m[1]).toLowerCase().includes(q)) : []).map(m => {
-    const b = crear('button', m[0] + ', ' + m[1]);
-    b.onclick = () => elegir(clave(m));
-    return b;
-  }));
-};
-$('filtro').onfocus = () => $('filtro').select();
+function filtro(input, caja, columna, alElegir) {
+  $(input).oninput = () => {
+    const q = $(input).value.trim().toLowerCase();
+    if (columna === 0) { selMod = ''; selVar = ''; $('fVar').value = ''; } else selVar = '';
+    const valores = [...new Set(cat.modulos.filter(m => columna === 0 || !selMod || m[0] === selMod).map(m => m[columna]))];
+    $(caja).replaceChildren(...(q ? valores.filter(v => v.toLowerCase().includes(q)) : []).map(v => {
+      const b = crear('button', v);
+      b.onclick = () => alElegir(v);
+      return b;
+    }));
+  };
+  $(input).onfocus = () => $(input).select();
+  $(input).onkeydown = e => {
+    if (e.key !== 'Enter') return;
+    const botones = [...$(caja).children];
+    const exacto = botones.find(b => b.textContent.toLowerCase() === $(input).value.trim().toLowerCase());
+    if (botones.length) (exacto || botones[0]).click();
+  };
+}
+filtro('fMod', 'oMod', 0, v => elegir(v, selVar));
+filtro('fVar', 'oVar', 1, v => elegir(selMod, v));
 
 function pintar() {
   const [m, v] = actual();
@@ -249,6 +263,10 @@ $('entrar').onclick = async () => {
     $('clave').value = ''; aviso('', true); mostrar();
   } catch (e) { aviso('No se pudo ingresar: ' + e.message, false); }
 };
+const conEnter = (id, boton) => $(id).addEventListener('keydown', e => {
+  if (e.key === 'Enter') { e.preventDefault(); $(boton).click(); }
+});
+conEnter('usuario', 'entrar'); conEnter('clave', 'entrar'); conEnter('manual', 'add');
 $('cargar').onclick = async () => {
   try { await actualizar(); mostrar(); aviso('Datos actualizados', true); }
   catch (e) { aviso('No se pudo actualizar: ' + e.message, false); }
