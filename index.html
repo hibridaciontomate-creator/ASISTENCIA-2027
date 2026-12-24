@@ -75,9 +75,9 @@ nav button{font-size:.7rem}
 
 <section id="login" class="tarjeta">
   <input id="usuario" placeholder="Usuario" autocapitalize="none" autocomplete="username">
-  <input id="clave" type="password" placeholder="Contraseña" autocomplete="current-password">
+  <input id="clave" type="password" placeholder="Contraseña" autocomplete="new-password">
   <button id="entrar">Ingresar</button>
-  <p style="text-align:center"><small>Versión 18</small></p>
+  <p style="text-align:center"><small>Versión 19</small></p>
 </section>
 
 <main id="app" hidden>
@@ -115,6 +115,9 @@ nav button{font-size:.7rem}
   <section id="tabla" hidden>
     <input id="buscar" type="search" inputmode="search" placeholder="🔍 Buscar por código o nombre" autocomplete="off">
     <select id="tMod"></select>
+    <label for="tDia"><small>Día (vacío = todas las fechas)</small></label>
+    <input id="tDia" type="date">
+    <button id="tTodo" class="sec">Ver todas las fechas</button>
     <p id="cuenta"></p>
     <div class="marco"><table><thead><tr><th>Código</th><th>Nombre</th><th>Fecha</th><th>Hora</th><th>Módulo</th><th>Variedad</th><th>Aux. módulo</th></tr></thead><tbody id="tFilas"></tbody></table></div>
   </section>
@@ -486,7 +489,7 @@ function dibujar() {
 
 let todosT = [];
 async function cargarTabla() {
-  todosT = []; $('tFilas').replaceChildren(); $('buscar').value = ''; $('cuenta').textContent = 'Cargando…';
+  todosT = []; $('tFilas').replaceChildren(); $('buscar').value = ''; $('tDia').value = ''; $('cuenta').textContent = 'Cargando…';
   let nota = '';
   try { await enviar(); todosT = (await pedir({accion: 'reporte', fecha: ''})).datos; }
   catch (e) {
@@ -499,7 +502,7 @@ async function cargarTabla() {
 }
 function pintarTabla(nota = '') {
   const q = $('buscar').value.trim().toLowerCase(), m = $('tMod').value;
-  const lista = todosT.filter(r => (!m || r.modulo === m) && (r.codigo + ' ' + r.nombre).toLowerCase().includes(q));
+  const lista = todosT.filter(r => (!m || r.modulo === m) && (!$('tDia').value || r.fecha === $('tDia').value) && (r.codigo + ' ' + r.nombre).toLowerCase().includes(q));
   $('cuenta').textContent = nota + (lista.length ? `${lista.length} registros` + (lista.length > 300 ? ', se muestran 300' : '') : 'No se encontró ningún registro');
   $('tFilas').replaceChildren(...lista.slice(0, 300).map(r => {
     const tr = crear('tr', '');
@@ -508,7 +511,8 @@ function pintarTabla(nota = '') {
   }));
 }
 $('buscar').oninput = () => pintarTabla();
-$('tMod').onchange = () => pintarTabla();
+$('tMod').onchange = $('tDia').onchange = () => pintarTabla();
+$('tTodo').onclick = () => { $('tDia').value = ''; pintarTabla(); };
 $('vTab').onclick = () => vista('tabla');
 
 function vista(nombre) {
@@ -525,6 +529,8 @@ function vista(nombre) {
 
 $('entrar').onclick = async () => {
   const cred = {usuario: $('usuario').value.trim(), clave: $('clave').value};
+  if (!cred.usuario) return aviso('Escribe tu usuario', false);
+  if (!cred.clave) { $('clave').focus(); return aviso('Escribe tu contraseña', false); }
   aviso('Ingresando…', true);
   try {
     await actualizar(cred);
@@ -540,7 +546,10 @@ $('entrar').onclick = async () => {
 const conEnter = (id, boton) => $(id).addEventListener('keydown', e => {
   if (e.key === 'Enter') { e.preventDefault(); $(boton).click(); }
 });
-conEnter('usuario', 'entrar'); conEnter('clave', 'entrar'); conEnter('manual', 'add');
+$('usuario').addEventListener('keydown', e => {
+  if (e.key === 'Enter') { e.preventDefault(); $('clave').value = ''; $('clave').focus(); }
+});
+conEnter('clave', 'entrar'); conEnter('manual', 'add');
 $('cargar').onclick = async () => {
   try { await actualizar(); mostrar(); aviso('Datos actualizados', true); }
   catch (e) { aviso('No se pudo actualizar: ' + e.message, false); }
