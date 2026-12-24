@@ -57,6 +57,12 @@ body:has(#app[hidden]) #login small{color:#fff}
 #msg:not(:empty){background:#fffffff0;border-radius:12px;padding:8px}
 #lector video{width:100%!important;aspect-ratio:1;object-fit:cover}
 body:has(#app[hidden]) .solo{width:200px;filter:drop-shadow(0 8px 14px #0000002e)}
+select{font:inherit;width:100%;padding:13px;margin-top:8px;border-radius:14px;border:1px solid var(--ln);background:var(--card);color:var(--tx)}
+.persona div{flex:1}.persona .mini{width:auto;margin:0;padding:7px 9px;background:var(--ln);color:var(--tx);font-size:.85rem}
+.marco{overflow:auto;max-height:55vh;background:var(--card);border-radius:14px;box-shadow:0 2px 8px #0000000d}
+table{border-collapse:collapse;width:100%;font-size:.82rem;white-space:nowrap}
+th,td{padding:9px 10px;border-bottom:1px solid var(--ln);text-align:left}th{position:sticky;top:0;background:var(--ac);color:#fff}
+nav button{font-size:.7rem}
 </style>
 </head>
 <body>
@@ -71,7 +77,7 @@ body:has(#app[hidden]) .solo{width:200px;filter:drop-shadow(0 8px 14px #0000002e
   <input id="usuario" placeholder="Usuario" autocapitalize="none" autocomplete="username">
   <input id="clave" type="password" placeholder="Contraseña" autocomplete="current-password">
   <button id="entrar">Ingresar</button>
-  <p style="text-align:center"><small>Versión 16</small></p>
+  <p style="text-align:center"><small>Versión 18</small></p>
 </section>
 
 <main id="app" hidden>
@@ -95,7 +101,7 @@ body:has(#app[hidden]) .solo{width:200px;filter:drop-shadow(0 8px 14px #0000002e
   </section>
   <section id="reporte" hidden>
     <div class="fila"><button id="pDia">Día</button><button id="pMes" class="sec">Mes</button></div>
-    <input id="dia" type="date"><input id="mes" type="month" hidden>
+    <select id="fMR"><option value="">Todos los módulos</option></select><input id="dia" type="date"><input id="mes" type="month" hidden>
     <div id="cuerpo"></div>
     <button id="excel" class="sec">⬇ Descargar para Excel</button>
   </section>
@@ -106,11 +112,17 @@ body:has(#app[hidden]) .solo{width:200px;filter:drop-shadow(0 8px 14px #0000002e
     <div class="fila"><button id="pHoy">Hoy</button><button id="pDelMes" class="sec">Este mes</button></div>
     <div id="grupos"></div>
   </section>
+  <section id="tabla" hidden>
+    <input id="buscar" type="search" inputmode="search" placeholder="🔍 Buscar por código o nombre" autocomplete="off">
+    <select id="tMod"></select>
+    <p id="cuenta"></p>
+    <div class="marco"><table><thead><tr><th>Código</th><th>Nombre</th><th>Fecha</th><th>Hora</th><th>Módulo</th><th>Variedad</th><th>Aux. módulo</th></tr></thead><tbody id="tFilas"></tbody></table></div>
+  </section>
   <section id="ajustes" hidden>
     <button id="cargar">Actualizar personal y módulos</button>
     <button id="salir" class="sec">Cerrar sesión</button>
   </section>
-  <nav><button id="vEsc" class="on">📷 Escanear</button><button id="vRep">📊 Reporte</button><button id="vGra">📈 Gráficos</button><button id="vAju">⚙️ Ajustes</button></nav>
+  <nav><button id="vEsc" class="on">📷 Escanear</button><button id="vRep">📊 Reporte</button><button id="vTab">📋 Lista</button><button id="vGra">📈 Gráficos</button><button id="vAju">⚙️ Ajustes</button></nav>
 </main>
 <div id="flash" role="alert" hidden></div>
 
@@ -171,16 +183,18 @@ async function actualizar(cred = sesion) {
   const d = await pedir({accion: 'catalogo'}, cred);
   cat = {personal: d.personal, modulos: d.modulos, auxiliares: d.auxiliares};
   poner('catalogo', cat);
-  sesion = {usuario: cred.usuario, clave: cred.clave, nombre: d.nombre};
+  sesion = {usuario: cred.usuario, clave: cred.clave, nombre: d.nombre, rol: d.rol};
   poner('sesion', sesion);
 }
 
+const esAdmin = () => sesion?.rol === 'ADMIN';
+const propios = () => esAdmin() ? registros : registros.filter(r => String(r.usuario).toLowerCase() === sesion.usuario.toLowerCase());
 function mostrar() {
   if (sesion) sessionStorage.setItem('activa', JSON.stringify(sesion));
   else sessionStorage.removeItem('activa');
   $('login').hidden = !!sesion;
   $('app').hidden = !sesion;
-  $('quien').textContent = sesion ? '👤 Auxiliar: ' + sesion.nombre : '';
+  $('quien').textContent = sesion ? (esAdmin() ? '🔑 Administrador: ' : '👤 Auxiliar: ') + sesion.nombre : '';
   if (sesion) { elegir(selMod, selFila); enviar(); }
 }
 
@@ -230,7 +244,7 @@ $('fVar').oninput = () => {
 
 function pintar() {
   const [m, v] = actual();
-  const n = registros.filter(r => r.fecha === hoy() && r.modulo === m && r.variedad === v && (r.figura || '') === (actual()[4] || '')).length;
+  const n = propios().filter(r => r.fecha === hoy() && r.modulo === m && r.variedad === v && (r.figura || '') === (actual()[4] || '')).length;
   $('estado').textContent = `En este módulo: ${n}.`;
 }
 
@@ -263,7 +277,7 @@ function enviar() {
   return enviando;
 }
 
-let porMes = false, filas = [], pedido = 0;
+let porMes = false, filas = [], pedido = 0, todos = [], notaRep = '';
 $('dia').value = hoy(); $('mes').value = hoy().slice(0, 7);
 function caja(clase, html) { const d = crear('div', html || ''); d.className = clase; return d; }
 function dato(valor, texto, clase = '') { const d = caja(clase, texto); d.prepend(crear('b', valor)); return d; }
@@ -277,9 +291,18 @@ async function reporte() {
     datos = (await pedir({accion: 'reporte', fecha: periodo})).datos;
   } catch (e) {
     nota = 'Sin conexión con la hoja: solo se muestra lo de este celular.';
-    datos = registros.filter(r => r.fecha.startsWith(periodo)).map(r => ({...r, nombre: (cat.personal[r.codigo] || ['No registrado'])[0]}));
+    datos = propios().filter(r => r.fecha.startsWith(periodo)).map(r => ({...r, nombre: (cat.personal[r.codigo] || ['No registrado'])[0]}));
   }
   if (turno !== pedido) return;
+  todos = datos; notaRep = nota;
+  const elegido = $('fMR').value, mods = [...new Set(datos.map(r => r.modulo))].sort();
+  if (elegido && !mods.includes(elegido)) mods.push(elegido);
+  $('fMR').replaceChildren(new Option('Todos los módulos', ''), ...mods.map(m => new Option('Módulo ' + m, m)));
+  $('fMR').value = elegido;
+  pintarReporte();
+}
+function pintarReporte() {
+  const datos = todos.filter(r => !$('fMR').value || r.modulo === $('fMR').value), nota = notaRep;
   filas = datos;
   const unicos = f => new Set(datos.map(f)).size;
   const stats = caja('stats');
@@ -301,6 +324,16 @@ async function reporte() {
       const auxs = [...new Set(g.map(x => x.auxMod).filter(Boolean))].join(', ');
       texto.append(crear('small', 'Auxiliar de módulo: ' + (auxs || 'sin dato') + '. Coordinador: ' + (r.coord || 'sin dato')));
       fila.append(crear('em', porMes ? dias : '✓'), texto);
+      if (esAdmin() && !porMes && r.id) {
+        const editar = crear('button', '✏️'), borrar = crear('button', '🗑');
+        editar.className = borrar.className = 'mini';
+        editar.onclick = () => formulario(r, fila);
+        borrar.onclick = () => {
+          if (borrar.textContent !== '¿Borrar?') return borrar.textContent = '¿Borrar?';
+          cambiar({accion: 'borrar', id: r.id}, r.id);
+        };
+        fila.append(editar, borrar);
+      }
       t.append(fila);
     });
     return t;
@@ -308,6 +341,33 @@ async function reporte() {
   $('cuerpo').replaceChildren(crear('p', nota),
     dato(unicos(r => r.codigo), porMes ? 'personas asistieron en el mes' : 'personas presentes en el día', 'hero'),
     stats, ...tarjetas);
+}
+$('fMR').onchange = pintarReporte;
+function formulario(r, fila) {
+  const f = crear('div', ''), codigo = crear('input', ''), aux = crear('input', ''), mod = crear('select', '');
+  codigo.value = r.codigo; codigo.inputMode = 'numeric';
+  aux.value = r.auxMod || ''; aux.placeholder = 'Auxiliar del módulo';
+  cat.modulos.forEach((m, i) => mod.add(new Option('Módulo ' + m[0] + ', ' + etiqueta(m), i)));
+  const actualIdx = cat.modulos.findIndex(m => m[0] === r.modulo && m[1] === r.variedad && (m[4] || '') === (r.figura || ''));
+  mod.value = actualIdx < 0 ? '' : actualIdx;
+  const ok = crear('button', 'Guardar cambios'), no = crear('button', 'Cancelar');
+  no.className = 'sec'; no.onclick = () => f.remove();
+  ok.onclick = () => {
+    const m = cat.modulos[mod.value];
+    if (!m || !/^\d{3,10}$/.test(codigo.value.trim())) return destello('Revisa el código y el módulo', false);
+    cambiar({accion: 'editar', id: r.id, codigo: codigo.value.trim(), modulo: m[0], variedad: m[1], figura: m[4] || '', auxMod: aux.value.trim()}, r.id);
+  };
+  f.append(codigo, mod, aux, ok, no);
+  fila.after(f);
+}
+async function cambiar(datos, id) {
+  try {
+    await pedir(datos);
+    registros = registros.filter(r => r.id !== id);
+    poner('registros', registros);
+    destello(datos.accion === 'borrar' ? '✔ Registro borrado' : '✔ Cambios guardados', true);
+    reporte();
+  } catch (e) { destello('No se pudo\n' + e.message, false); }
 }
 function periodo(mes) {
   porMes = mes;
@@ -358,7 +418,7 @@ let historia = [], modo = 'gDia';
 async function cargarGraficos() {
   $('gTitulo').textContent = 'Cargando…'; $('gDibujo').replaceChildren(); $('kpis').replaceChildren();
   try { await enviar(); historia = (await pedir({accion: 'reporte', fecha: ''})).datos; }
-  catch (e) { historia = registros; aviso('Gráficos solo con datos de este celular', false); }
+  catch (e) { historia = propios(); aviso('Gráficos solo con datos de este celular', false); }
   dibujar();
 }
 let soloMes = false;
@@ -424,8 +484,35 @@ function dibujar() {
   dibujar();
 });
 
+let todosT = [];
+async function cargarTabla() {
+  todosT = []; $('tFilas').replaceChildren(); $('buscar').value = ''; $('cuenta').textContent = 'Cargando…';
+  let nota = '';
+  try { await enviar(); todosT = (await pedir({accion: 'reporte', fecha: ''})).datos; }
+  catch (e) {
+    nota = 'Sin conexión: solo lo de este celular. ';
+    todosT = propios().map(r => ({...r, nombre: (cat.personal[r.codigo] || ['No registrado'])[0]}));
+  }
+  todosT.sort((a, b) => b.fecha.localeCompare(a.fecha));
+  $('tMod').replaceChildren(new Option('Todos los módulos', ''), ...[...new Set(todosT.map(r => r.modulo))].sort().map(m => new Option('Módulo ' + m, m)));
+  pintarTabla(nota);
+}
+function pintarTabla(nota = '') {
+  const q = $('buscar').value.trim().toLowerCase(), m = $('tMod').value;
+  const lista = todosT.filter(r => (!m || r.modulo === m) && (r.codigo + ' ' + r.nombre).toLowerCase().includes(q));
+  $('cuenta').textContent = nota + (lista.length ? `${lista.length} registros` + (lista.length > 300 ? ', se muestran 300' : '') : 'No se encontró ningún registro');
+  $('tFilas').replaceChildren(...lista.slice(0, 300).map(r => {
+    const tr = crear('tr', '');
+    tr.append(...[r.codigo, r.nombre, r.fecha.split('-').reverse().join('/'), r.hora, r.modulo, [r.variedad, r.figura].filter(Boolean).join(' · '), r.auxMod || ''].map(v => crear('td', v)));
+    return tr;
+  }));
+}
+$('buscar').oninput = () => pintarTabla();
+$('tMod').onchange = () => pintarTabla();
+$('vTab').onclick = () => vista('tabla');
+
 function vista(nombre) {
-  [['escaner', 'vEsc'], ['reporte', 'vRep'], ['graficos', 'vGra'], ['ajustes', 'vAju']].forEach(([v, b]) => {
+  [['escaner', 'vEsc'], ['reporte', 'vRep'], ['graficos', 'vGra'], ['tabla', 'vTab'], ['ajustes', 'vAju']].forEach(([v, b]) => {
     $(v).hidden = v !== nombre;
     $(b).className = v === nombre ? 'on' : '';
   });
@@ -433,6 +520,7 @@ function vista(nombre) {
   detener();
   if (nombre === 'reporte') reporte();
   if (nombre === 'graficos') cargarGraficos();
+  if (nombre === 'tabla') cargarTabla();
 }
 
 $('entrar').onclick = async () => {
